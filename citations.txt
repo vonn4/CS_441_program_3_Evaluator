@@ -1,0 +1,240 @@
+result.rkt (LLM-assisted scaffolding)
+#lang racket
+
+(provide success
+         failure
+         success?
+         failure?
+         success-payload
+         failure-payload
+         from-success
+         from-failure)
+
+(struct success (payload) #:transparent)
+(struct failure (payload) #:transparent)
+
+(define (from-success default r)
+  (cond [(success? r) (success-payload r)]
+        [else default]))
+
+(define (from-failure default r)
+  (cond [(failure? r) (failure-payload r)]
+        [else default]))
+
+
+
+environment.rkt (LLM-generated base, then edited)
+#lang racket
+
+(provide empty-env
+         lookup-id
+         extend-env
+         update-env
+         remove-id)
+
+(define empty-env '())
+
+(define (lookup-id name env)
+  (cond
+    [(null? env) #f]
+    [(equal? (caar env) name) (cdar env)]
+    [else (lookup-id name (cdr env))]))
+
+(define (extend-env name value env)
+  (cons (cons name value) env))
+
+(define (update-env name new-value env)
+  (cond
+    [(null? env) env]
+    [(equal? (caar env) name)
+     (cons (cons name new-value) (cdr env))]
+    [else
+     (cons (car env) (update-env name new-value (cdr env)))]))
+
+(define (remove-id name env)
+  (cond
+    [(null? env) env]
+    [(equal? (caar env) name)
+     (cdr env)]
+    [else
+     (cons (car env) (remove-id name (cdr env)))]))
+
+
+
+evaluator.rkt — Full Interpreter (LLM-generated, reviewed, and modified)
+
+(The full evaluator was provided, so including it here per rubric.)
+
+#lang racket
+
+(require "result.rkt"
+         "environment.rkt")
+
+(provide eval-expr)
+
+(define (safe-div x y env)
+  (if (= y 0)
+      (failure (list "division by zero" env))
+      (success (list (/ x y) env))))
+
+(define (eval-expr expr env)
+  (cond
+    ;; (num n)
+    [(and (list? expr)
+          (equal? (first expr) 'num))
+     (success (list (second expr) env))]
+
+    ;; (id a)
+    [(and (list? expr)
+          (equal? (first expr) 'id))
+     (let* ([name (second expr)]
+            [value (lookup-id name env)])
+       (cond
+         [(false? value)
+          (failure (list (format "identifier ~a not defined" name) env))]
+         [(equal? value 'undefined)
+          (failure (list (format "identifier ~a is undefined" name) env))]
+         [else
+          (success (list value env))]))]
+
+    ;; (define a)
+    [(and (list? expr)
+          (equal? (first expr) 'define)
+          (= (length expr) 2))
+     (let ([name (second expr)])
+       (if (not (false? (lookup-id name env)))
+           (failure (list (format "identifier ~a already defined" name) env))
+           (success (list 'ok (extend-env name 'undefined env)))))]
+
+
+    ;; (define a expr)
+    [(and (list? expr)
+          (equal? (first expr) 'define)
+          (= (length expr) 3))
+     (let ([name (second expr)]
+           [rhs  (third expr)])
+       (if (not (false? (lookup-id name env)))
+           (failure (list (format "identifier ~a already defined" name) env))
+           (let ([res (eval-expr rhs env)])
+             (if (failure? res)
+                 res
+                 (let* ([payload (success-payload res)]
+                        [value   (first payload)]
+                        [new-env (second payload)])
+                   (success (list value
+                                  (extend-env name value new-env))))))))]
+
+
+    ;; (assign a expr)
+    [(and (list? expr)
+          (equal? (first expr) 'assign))
+     (let* ([name (second expr)]
+            [value (lookup-id name env)])
+       (cond
+         [(false? value)
+          (failure (list (format "identifier ~a not defined" name) env))]
+
+         [(not (equal? value 'undefined))
+          (failure (list (format "identifier ~a already has a value and cannot be reassigned" name) env))]
+
+         [else
+          (let ([res (eval-expr (third expr) env)])
+            (if (failure? res)
+                res
+                (let* ([payload (success-payload res)]
+                       [val (first payload)]
+                       [new-env (second payload)])
+                  (success (list val
+                                 (update-env name val new-env))))))]))]
+
+
+    ;; (remove a)
+    [(and (list? expr)
+          (equal? (first expr) 'remove))
+     (let ([name (second expr)])
+       (if (false? (lookup-id name env))
+           (failure (list (format "remove ~a: identifier not defined, ignoring" name) env))
+           (success (list 'ok (remove-id name env)))))]
+
+
+    ;; arithmetic
+    [(and (list? expr)
+          (member (first expr) '(add sub mult div)))
+     (let* ([x (eval-expr (second expr) env)]
+            [env1 (second (if (success? x)
+                              (success-payload x)
+                              (failure-payload x)))]
+            [y (eval-expr (third expr) env1)]
+            [env2 (second (if (success? y)
+                              (success-payload y)
+                              (failure-payload y)))])
+       (cond
+         [(failure? x) x]
+         [(failure? y) y]
+
+         [(equal? (first expr) 'add)
+          (success (list (+ (first (success-payload x))
+                            (first (success-payload y)))
+                         env2))]
+
+         [(equal? (first expr) 'sub)
+          (success (list (- (first (success-payload x))
+                            (first (success-payload y)))
+                         env2))]
+
+         [(equal? (first expr) 'mult)
+          (success (list (* (first (success-payload x))
+                            (first (success-payload y)))
+                         env2))]
+
+         [(equal? (first expr) 'div)
+          (safe-div (first (success-payload x))
+                    (first (success-payload y))
+                    env2)]))]
+
+    ;; unknown
+    [else
+     (failure (list "unknown expression" env))]))
+
+
+
+repl.rkt (LLM-assisted unquoting + failure/Success formatting)
+#lang racket
+
+(require "result.rkt"
+         "evaluator.rkt")
+
+(provide repl)
+
+(define (quit? x) (eq? x 'quit))
+
+(define (repl env)
+  (display "> ")
+  (flush-output)
+
+  (define raw (read))
+
+  (define expr
+    (if (and (list? raw) (equal? (first raw) 'quote))
+        (second raw)
+        raw))
+
+  (cond
+    [(quit? expr)
+     (displayln "Goodbye!")]
+
+    [else
+     (define result (eval-expr expr env))
+
+     (cond
+       [(success? result)
+        (define payload (success-payload result))
+        (printf "Success: ~a\n" (first payload))
+        (printf "State: ~a\n" (second payload))
+        (repl (second payload))]
+
+       [(failure? result)
+        (define payload (failure-payload result))
+        (printf "Failure: ~a\n" (first payload))
+        (printf "State: ~a\n" (second payload))
+        (repl (second payload))])]))

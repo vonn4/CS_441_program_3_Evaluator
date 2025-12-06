@@ -1,0 +1,58 @@
+Prompt 1 — Initial Project Overview and Planning
+
+“I am preparing to begin this project in my functional programming class. Help me break down the problem in the rubric in great nuance…”
+
+
+Prompt 2 — Project Timeline
+
+“Help me create a 14-day plan to complete this project…”
+
+
+Prompt 3 — Environment Setup
+
+“Help me set up all the files I currently have nothing open or created…”
+
+
+Prompt 4 — Troubleshooting Struct Export Error
+
+“I’m getting this error: identifier already defined for success?…”
+
+
+Prompt 5 — Converting Maybe Evaluator to Result
+
+“Here is my starter evaluator. Help me convert it from Maybe to Result…”
+
+
+Prompt 6 — Build Environment Functions
+
+“Help me implement lookup, extend, update, remove…”
+
+
+Prompt 7 — Integrate define, assign, id, remove into evaluator
+
+“Give me the full evaluator.rkt file with all cases added…”
+
+
+Prompt 8 — REPL Fix
+
+“My evaluator works but the REPL shows unknown expression…”
+
+
+Prompt 9 — Full Test Suite Execution
+
+“What messages should I expect from each test to verify correctness?”
+
+
+Prompt 10 — Video Script Draft
+
+“Give me a complete 3–5 minute video script with time segments…”
+
+
+Prompt 11 — Add LLM Reflection in Bullet Points
+
+“For part 6 I need bullet points to better differentiate the questions…”
+
+
+Prompt 12 — Required Submission Files
+
+“Generate the files for citations, AI-generated code, and AI prompts.”
